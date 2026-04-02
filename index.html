@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Super Tic Tac Toe</title>
+<style>
+body {
+  font-family: Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #f5f5f5;
+}
+
+#topbar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+}
+
+#game {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.big-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 60px);
+  grid-template-rows: repeat(3, 60px);
+  gap: 3px;
+  background: black;
+  padding: 3px;
+}
+
+.big-grid.active {
+  outline: 4px solid #2196f3;
+}
+
+.big-grid.x-won {
+  background: #ff8a80;
+}
+
+.big-grid.o-won {
+  background: #80d8ff;
+}
+
+.cell {
+  width: 60px;
+  height: 60px;
+  background: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+#status {
+  font-size: 20px;
+}
+
+#settingsBtn {
+  margin-top: 5px;
+}
+
+#settingsPanel {
+  width: 100%;
+  max-width: 500px;
+  background: white;
+  box-shadow: 0 0 10px rgba(0,0,0,0.2);
+  padding: 15px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+textarea {
+  width: 100%;
+  height: 80px;
+}
+
+button {
+  padding: 6px 10px;
+  cursor: pointer;
+}
+</style>
+</head>
+<body>
+
+<h1>Super Tic Tac Toe</h1>
+
+<div id="topbar">
+  <div id="status">Player: X</div>
+  <button id="settingsBtn" onclick="toggleSettings()">Settings</button>
+</div>
+
+<div id="game"></div>
+
+<div id="settingsPanel">
+  <h3>Settings</h3>
+  <button onclick="undoMove()">Undo Move</button>
+  <button onclick="mode='X'">Place X</button>
+  <button onclick="mode='O'">Place O</button>
+  <button onclick="mode=null">Normal Mode</button>
+  <button onclick="enableFreeMove()">Free Move (1 turn)</button>
+  <hr>
+  <button onclick="exportGame()">Export JSON</button>
+  <textarea id="importBox" placeholder="Paste JSON here"></textarea>
+  <button onclick="importGame()">Import JSON</button>
+</div>
+
+<script>
+const gameEl = document.getElementById("game");
+const statusEl = document.getElementById("status");
+
+let currentPlayer = "X";
+let activeGrid = null;
+let freeMove = false;
+let mode = null;
+
+let history = [];
+let boards = [];
+
+function createGame() {
+  gameEl.innerHTML = "";
+  boards = [];
+
+  for (let i = 0; i < 9; i++) {
+    const bigGrid = document.createElement("div");
+    bigGrid.classList.add("big-grid");
+    bigGrid.dataset.index = i;
+
+    boards[i] = { cells: Array(9).fill(null), winner: null };
+
+    for (let j = 0; j < 9; j++) {
+      const cell = document.createElement("div");
+      cell.classList.add("cell");
+      cell.dataset.big = i;
+      cell.dataset.small = j;
+      cell.addEventListener("click", handleMove);
+      bigGrid.appendChild(cell);
+    }
+
+    gameEl.appendChild(bigGrid);
+  }
+
+  render();
+}
+
+function handleMove(e) {
+  const cell = e.target;
+  const big = +cell.dataset.big;
+  const small = +cell.dataset.small;
+
+  if (boards[big].winner) return;
+  if (!mode && boards[big].cells[small]) return;
+
+  if (!freeMove && activeGrid !== null && activeGrid !== big && !boards[activeGrid].winner) return;
+
+  saveHistory();
+
+  if (mode) {
+    boards[big].cells[small] = boards[big].cells[small] === mode ? null : mode;
+  } else {
+    boards[big].cells[small] = currentPlayer;
+    currentPlayer = currentPlayer === "X" ? "O" : "X";
+    activeGrid = small;
+
+    if (boards[activeGrid] && boards[activeGrid].winner) {
+      activeGrid = null;
+    }
+
+    freeMove = false; // only lasts one turn
+  }
+
+  updateWinners();
+  render();
+}
+
+function enableFreeMove() {
+  freeMove = true;
+}
+
+function getWinner(cells) {
+  const wins = [
+    [0,1,2],[3,4,5],[6,7,8],
+    [0,3,6],[1,4,7],[2,5,8],
+    [0,4,8],[2,4,6]
+  ];
+
+  for (let [a,b,c] of wins) {
+    if (cells[a] && cells[a] === cells[b] && cells[a] === cells[c]) return cells[a];
+  }
+  return null;
+}
+
+function updateWinners() {
+  boards.forEach(b => b.winner = getWinner(b.cells));
+}
+
+function render() {
+  document.querySelectorAll(".big-grid").forEach((grid, i) => {
+    grid.classList.remove("active","x-won","o-won");
+
+    if (activeGrid === null || freeMove) {
+      grid.classList.add("active");
+    } else if (i === activeGrid) {
+      grid.classList.add("active");
+    }
+
+    if (boards[i].winner === "X") grid.classList.add("x-won");
+    if (boards[i].winner === "O") grid.classList.add("o-won");
+
+    grid.querySelectorAll(".cell").forEach((cell, j) => {
+      cell.textContent = boards[i].cells[j] || "";
+    });
+  });
+
+  statusEl.textContent = `Player: ${currentPlayer}` + (freeMove ? " (free move)" : "");
+}
+
+function saveHistory() {
+  history.push(JSON.stringify({ boards, currentPlayer, activeGrid }));
+}
+
+function undoMove() {
+  if (!history.length) return;
+  const prev = JSON.parse(history.pop());
+  boards = prev.boards;
+  currentPlayer = prev.currentPlayer;
+  activeGrid = prev.activeGrid;
+  freeMove = false;
+  render();
+}
+
+function exportGame() {
+  const data = JSON.stringify({ boards, currentPlayer, activeGrid });
+  navigator.clipboard.writeText(data);
+  alert("Copied to clipboard");
+}
+
+function importGame() {
+  try {
+    const data = JSON.parse(document.getElementById("importBox").value);
+    boards = data.boards;
+    currentPlayer = data.currentPlayer;
+    activeGrid = data.activeGrid;
+    freeMove = false;
+    render();
+  } catch {
+    alert("Invalid JSON");
+  }
+}
+
+function toggleSettings() {
+  const panel = document.getElementById("settingsPanel");
+  panel.style.display = panel.style.display === "flex" ? "none" : "flex";
+}
+
+createGame();
+</script>
+
+</body>
+</html>
